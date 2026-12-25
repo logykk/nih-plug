@@ -250,15 +250,6 @@ cargo +nightly xtask bundle -p spectral_compressor -p buffr_glitch -p crisp \
 The AU bundles are in `target/bundled/*.component`. After installing Spectral
 Compressor, run `auval -strict -v aufx SpCo RvDH` to validate it.
 
-The [Rust AU integration tests](tests/au.rs) register the bundled plugins
-inside the test process without installing them. They are opt-in because
-they require built bundles. From the workspace root on macOS, run
-
-```sh
-cargo +nightly xtask bundle -p gain -p spectral_compressor -p crossover -p buffr_glitch --release
-cargo test --test au -- --ignored
-```
-
 ### Example plugins
 
 The best way to get an idea for what the API looks like is to look at the
