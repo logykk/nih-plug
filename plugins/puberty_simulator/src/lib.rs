@@ -439,3 +439,12 @@ impl Vst3Plugin for PubertySimulator {
 
 nih_export_clap!(PubertySimulator);
 nih_export_vst3!(PubertySimulator);
+
+#[cfg(target_os = "macos")]
+impl AuPlugin for PubertySimulator {
+    const AU_MANUFACTURER: [u8; 4] = *b"RvDH";
+    const AU_SUBTYPE: [u8; 4] = *b"PSim";
+}
+
+#[cfg(target_os = "macos")]
+nih_export_au!(PubertySimulator);

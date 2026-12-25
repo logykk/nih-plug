@@ -42,3 +42,6 @@ pub use crate::wrapper::clap::features::ClapFeature;
 pub use crate::wrapper::state::PluginState;
 #[cfg(feature = "vst3")]
 pub use crate::wrapper::vst3::subcategories::Vst3SubCategory;
+
+#[cfg(all(feature = "au", target_os = "macos"))]
+pub use crate::{nih_export_au, plugin::au::AuPlugin};

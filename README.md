@@ -1,10 +1,15 @@
-# NIH-plug
+# NIH-plug with Audio Unit support
 
-[![Automated builds](https://github.com/robbert-vdh/nih-plug/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/robbert-vdh/nih-plug/actions/workflows/build.yml?query=branch%3Amaster)
-[![Tests](https://github.com/robbert-vdh/nih-plug/actions/workflows/test.yml/badge.svg?branch=master)](https://github.com/robbert-vdh/nih-plug/actions/workflows/test.yml?query=branch%3Amaster)
-[![Docs](https://github.com/robbert-vdh/nih-plug/actions/workflows/docs.yml/badge.svg?branch=master)](https://nih-plug.robbertvanderhelm.nl/)
+This fork of [NIH-plug](https://github.com/robbert-vdh/nih-plug) adds a pure Rust
+[Audio Unit v2 wrapper for macOS](#audio-unit-v2-effects-on-macos). All nine
+effects export AUv2, CLAP and VST3. Crisp, Diopser and Spectral Compressor
+include their custom editors.
 
-**NOTE: `NIH-plug` the plugin framework is currently in maintenance mode. If you are interested in the framework rather than the plugin, please check out [this community fork](https://codeberg.org/BillyDM/nih-plug) instead.**
+[![Automated builds](https://github.com/logykk/nih-plug/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/logykk/nih-plug/actions/workflows/build.yml?query=branch%3Amaster)
+[![Tests](https://github.com/logykk/nih-plug/actions/workflows/test.yml/badge.svg?branch=master)](https://github.com/logykk/nih-plug/actions/workflows/test.yml?query=branch%3Amaster)
+[![Upstream docs](https://github.com/robbert-vdh/nih-plug/actions/workflows/docs.yml/badge.svg?branch=master)](https://nih-plug.robbertvanderhelm.nl/)
+
+The upstream framework is in maintenance mode. See also the [community fork](https://codeberg.org/BillyDM/nih-plug).
 
 NIH-plug is an API-agnostic audio plugin framework written in Rust, as well as a
 small collection of plugins. The idea is to have a stateful yet simple plugin
@@ -32,10 +37,8 @@ quickly get started with NIH-plug.
 Check each plugin's readme file for more details on what the plugin actually
 does. You can download the latest development binaries for Linux, Windows and
 macOS from the [Latest
-builds](https://github.com/robbert-vdh/nih-plug/releases/tag/latest-builds)
-page. You may need to [disable
-Gatekeeper](https://disable-gatekeeper.github.io/) on macOS to be able to use
-the plugins.
+builds](https://github.com/logykk/nih-plug/releases/tag/latest-builds)
+page. For local builds, see the [build instructions](#building).
 
 Scroll down for more information on the underlying plugin framework.
 
@@ -88,7 +91,7 @@ Scroll down for more information on the underlying plugin framework.
 
 ### Current features
 
-- Supports both VST3 and [CLAP](https://github.com/free-audio/clap) by simply
+- Supports VST3, [CLAP](https://github.com/free-audio/clap), and macOS Audio Unit v2 effects by
   adding the corresponding `nih_export_<api>!(Foo)` macro to your plugin's
   library.
 - Standalone binaries can be made by calling `nih_export_standalone(Foo)` from
@@ -182,12 +185,79 @@ cargo xtask bundle gain --release
 
 ### Plugin formats
 
-NIH-plug can currently export VST3 and
-[CLAP](https://github.com/free-audio/clap) plugins. Exporting a specific plugin
+NIH-plug can export VST3, [CLAP](https://github.com/free-audio/clap), and
+macOS Audio Unit v2 plugins. Exporting a specific plugin
 format for a plugin is as simple as calling the `nih_export_<format>!(Foo);`
 macro. The `cargo xtask bundle` command will detect which plugin formats your
 plugin supports and create the appropriate bundles accordingly, even when cross
 compiling.
+
+#### Audio Unit v2 effects on macOS
+
+The default `au` feature enables a pure Rust AUv2 wrapper. It uses
+`coreaudio-sys` to generate bindings to Apple’s frameworks from the macOS SDK.
+Install Xcode Command Line Tools for the SDK and libclang. To export one effect
+per library, add the following alongside the other export macros, replacing
+the codes with your own stable identifiers.
+
+```rust
+#[cfg(target_os = "macos")]
+impl AuPlugin for MyEffect {
+    const AU_MANUFACTURER: [u8; 4] = *b"MyCo";
+    const AU_SUBTYPE: [u8; 4] = *b"Fx01";
+}
+
+#[cfg(target_os = "macos")]
+nih_export_au!(MyEffect);
+```
+
+Both codes must be four printable ASCII characters. Include an uppercase letter
+in the manufacturer code and choose a unique subtype for each effect. The
+bundler uses `Plugin::VENDOR`, `NAME`, and `VERSION` for registration. Use a
+`major.minor.patch` version with 16, 8, and 8 bits respectively.
+
+On macOS, run `cargo xtask bundle gain --release`. Copy
+`target/bundled/gain.component` to `~/Library/Audio/Plug-Ins/Components/`
+and run `auval -v aufx NGai MoIs` after macOS discovers it.
+
+The wrapper supports matching main input and output channel counts with
+non-interleaved Float32 audio, normalized parameters, timed immediate parameter
+changes, bypass, and preset state. Auxiliary buses use the same channel count
+and sample rate as the main buses. Spectral
+Compressor exposes a sidechain, and Crossover exposes five extra outputs.
+Effects with MIDI input, such as Buffr Glitch, register as music effects
+(`aumf`) and accept short MIDI messages. Instruments, SysEx, MIDI output,
+parameter ramps, and host tempo/transport callbacks are currently unsupported.
+
+Plugins that return an editor from `Plugin::editor()` expose it to AUv2 hosts
+as a Cocoa view. Crisp, Diopser, and Spectral Compressor use their existing
+Vizia editors. Plugins without an editor use the host's generic controls.
+The wrapper supports one open editor per instance. Use the bundled
+`.component` so the Cocoa factory is registered only for the AU version.
+After bundling all nine plugins, `cargo run --example au_gui` exercises
+editor discovery, embedding, automation, and reopening in a local AppKit host.
+
+Build Spectral Compressor alone with
+`cargo xtask bundle spectral_compressor --release`. To build all nine
+non-example plugins, use a nightly Rust toolchain for SIMD support.
+
+```sh
+cargo +nightly xtask bundle -p spectral_compressor -p buffr_glitch -p crisp \
+  -p crossover -p diopser -p loudness_war_winner -p puberty_simulator \
+  -p safety_limiter -p soft_vacuum --release
+```
+
+The AU bundles are in `target/bundled/*.component`. After installing Spectral
+Compressor, run `auval -strict -v aufx SpCo RvDH` to validate it.
+
+The [Rust AU integration tests](tests/au.rs) register the bundled plugins
+inside the test process without installing them. They are opt-in because
+they require built bundles. From the workspace root on macOS, run
+
+```sh
+cargo +nightly xtask bundle -p gain -p spectral_compressor -p crossover -p buffr_glitch --release
+cargo test --test au -- --ignored
+```
 
 ### Example plugins
 

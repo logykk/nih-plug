@@ -351,7 +351,7 @@ impl Plugin for SpectralCompressor {
             .expect("Plugin does not have a main output")
             .get() as usize;
         if self.stft.num_channels() != num_output_channels {
-            self.stft = util::StftHelper::new(self.stft.num_channels(), MAX_WINDOW_SIZE, 0);
+            self.stft = util::StftHelper::new(num_output_channels, MAX_WINDOW_SIZE, 0);
         }
         self.dry_wet_mixer.resize(
             num_output_channels,
@@ -646,3 +646,12 @@ impl Vst3Plugin for SpectralCompressor {
 
 nih_export_clap!(SpectralCompressor);
 nih_export_vst3!(SpectralCompressor);
+
+#[cfg(target_os = "macos")]
+impl AuPlugin for SpectralCompressor {
+    const AU_MANUFACTURER: [u8; 4] = *b"RvDH";
+    const AU_SUBTYPE: [u8; 4] = *b"SpCo";
+}
+
+#[cfg(target_os = "macos")]
+nih_export_au!(SpectralCompressor);

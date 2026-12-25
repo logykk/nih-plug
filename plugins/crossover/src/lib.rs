@@ -417,3 +417,12 @@ impl Vst3Plugin for Crossover {
 
 nih_export_clap!(Crossover);
 nih_export_vst3!(Crossover);
+
+#[cfg(target_os = "macos")]
+impl AuPlugin for Crossover {
+    const AU_MANUFACTURER: [u8; 4] = *b"RvDH";
+    const AU_SUBTYPE: [u8; 4] = *b"Xovr";
+}
+
+#[cfg(target_os = "macos")]
+nih_export_au!(Crossover);

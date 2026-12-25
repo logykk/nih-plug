@@ -12,3 +12,6 @@ pub mod vst3;
 
 // This is used by the wrappers.
 pub use util::setup_logger;
+
+#[cfg(all(feature = "au", target_os = "macos"))]
+pub mod au;

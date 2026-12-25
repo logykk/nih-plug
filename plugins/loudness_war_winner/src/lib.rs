@@ -279,3 +279,12 @@ impl Vst3Plugin for LoudnessWarWinner {
 
 nih_export_clap!(LoudnessWarWinner);
 nih_export_vst3!(LoudnessWarWinner);
+
+#[cfg(target_os = "macos")]
+impl AuPlugin for LoudnessWarWinner {
+    const AU_MANUFACTURER: [u8; 4] = *b"RvDH";
+    const AU_SUBTYPE: [u8; 4] = *b"LdWW";
+}
+
+#[cfg(target_os = "macos")]
+nih_export_au!(LoudnessWarWinner);

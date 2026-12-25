@@ -58,6 +58,12 @@ jobs:
         # to date. We only really need this in one of the builds.
         run: cargo test --locked --workspace --features "simd,standalone,zstd"
 
+      - name: Test bundled Audio Units on macOS
+        if: runner.os == 'macOS'
+        run: |
+          cargo xtask bundle -p gain -p spectral_compressor -p crossover -p buffr_glitch --release
+          cargo test --locked --test au -- --ignored
+
   # This makes sure that NIH-plug can be compiled without VST3 support
   build-without-vst3:
     name: Build NIH-plug without VST3 support

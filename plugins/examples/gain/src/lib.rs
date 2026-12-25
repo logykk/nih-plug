@@ -212,3 +212,12 @@ impl Vst3Plugin for Gain {
 
 nih_export_clap!(Gain);
 nih_export_vst3!(Gain);
+
+#[cfg(target_os = "macos")]
+impl AuPlugin for Gain {
+    const AU_MANUFACTURER: [u8; 4] = *b"MoIs";
+    const AU_SUBTYPE: [u8; 4] = *b"NGai";
+}
+
+#[cfg(target_os = "macos")]
+nih_export_au!(Gain);

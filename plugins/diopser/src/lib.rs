@@ -360,3 +360,12 @@ impl Vst3Plugin for Diopser {
 
 nih_export_clap!(Diopser);
 nih_export_vst3!(Diopser);
+
+#[cfg(target_os = "macos")]
+impl AuPlugin for Diopser {
+    const AU_MANUFACTURER: [u8; 4] = *b"RvDH";
+    const AU_SUBTYPE: [u8; 4] = *b"Diop";
+}
+
+#[cfg(target_os = "macos")]
+nih_export_au!(Diopser);

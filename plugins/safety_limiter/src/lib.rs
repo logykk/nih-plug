@@ -352,3 +352,12 @@ impl Vst3Plugin for SafetyLimiter {
 
 nih_export_clap!(SafetyLimiter);
 nih_export_vst3!(SafetyLimiter);
+
+#[cfg(target_os = "macos")]
+impl AuPlugin for SafetyLimiter {
+    const AU_MANUFACTURER: [u8; 4] = *b"RvDH";
+    const AU_SUBTYPE: [u8; 4] = *b"SfLm";
+}
+
+#[cfg(target_os = "macos")]
+nih_export_au!(SafetyLimiter);

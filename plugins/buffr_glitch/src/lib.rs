@@ -454,3 +454,12 @@ impl Vst3Plugin for BuffrGlitch {
 
 nih_export_clap!(BuffrGlitch);
 nih_export_vst3!(BuffrGlitch);
+
+#[cfg(target_os = "macos")]
+impl AuPlugin for BuffrGlitch {
+    const AU_MANUFACTURER: [u8; 4] = *b"RvDH";
+    const AU_SUBTYPE: [u8; 4] = *b"BGlc";
+}
+
+#[cfg(target_os = "macos")]
+nih_export_au!(BuffrGlitch);

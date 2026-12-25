@@ -426,7 +426,31 @@ fn bundle_plugin(
         .with_context(|| format!("Could not parse '{}'", first_lib_path.display()))?;
     let bundle_vst3 = symbols::exported(first_lib_path, "GetPluginFactory")
         .with_context(|| format!("Could not parse '{}'", first_lib_path.display()))?;
-    let bundled_plugin = bundle_clap || bundle_vst2 || bundle_vst3;
+    let bundle_au = matches!(
+        compilation_target,
+        CompilationTarget::MacOS(_) | CompilationTarget::MacOSUniversal
+    ) && symbols::exported(first_lib_path, "NIHPlugAUFactory")?;
+    let bundled_plugin = bundle_clap || bundle_vst2 || bundle_vst3 || bundle_au;
+
+    if bundle_au {
+        let record = symbols::au_metadata(first_lib_path)?;
+        for path in lib_paths.iter().skip(1) {
+            anyhow::ensure!(
+                symbols::au_metadata(path)? == record
+                    && symbols::exported(path, "NIHPlugAUFactory")?,
+                "Inconsistent AU export across architectures"
+            );
+        }
+        let au = AuMetadata::parse(&record)?;
+        let home = bundle_home_dir.join(format!("{bundle_name}.component"));
+        let executable = home.join("Contents/MacOS").join(&bundle_name);
+        fs::create_dir_all(executable.parent().unwrap())?;
+        util::reflink_or_combine(lib_paths, &executable, compilation_target)?;
+        symbols::enable_au_view(&executable)?;
+        write_macos_metadata(package, &bundle_name, &home, BundleType::Plugin, Some(au))?;
+        maybe_codesign(&home, compilation_target);
+        eprintln!("Created an Audio Unit bundle at '{}'", home.display());
+    }
 
     if bundle_clap {
         let clap_bundle_library_name = clap_bundle_library_name(&bundle_name, compilation_target);
@@ -745,13 +769,106 @@ pub fn maybe_create_macos_bundle_metadata(
         return Ok(());
     }
 
+    write_macos_metadata(package, display_name, bundle_home, bundle_type, None)
+}
+
+fn xml(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+struct AuMetadata<'a> {
+    version: &'a str,
+    registration: String,
+}
+
+impl<'a> AuMetadata<'a> {
+    fn parse(record: &'a [u8]) -> Result<Self> {
+        let mut fields = std::str::from_utf8(record)?.split('\0');
+        let mut next = || {
+            fields
+                .next()
+                .filter(|s| !s.is_empty())
+                .context("Incomplete AU metadata")
+        };
+        let manufacturer = next()?;
+        let subtype = next()?;
+        for code in [manufacturer, subtype] {
+            anyhow::ensure!(
+                code.len() == 4 && code.bytes().all(|b| (32..=126).contains(&b)),
+                "AU codes must contain four printable ASCII characters"
+            );
+        }
+        anyhow::ensure!(
+            manufacturer.bytes().any(|b| b.is_ascii_uppercase()),
+            "AU manufacturer needs an uppercase letter"
+        );
+        let version = next()?.split(['-', '+']).next().unwrap();
+        let mut parts = version.split('.');
+        let major = parts
+            .next()
+            .context("Missing AU major version")?
+            .parse::<u16>()?;
+        let minor = parts
+            .next()
+            .context("Missing AU minor version")?
+            .parse::<u8>()?;
+        let patch = parts
+            .next()
+            .context("Missing AU patch version")?
+            .parse::<u8>()?;
+        anyhow::ensure!(
+            parts.next().is_none(),
+            "Expected major.minor.patch AU version"
+        );
+        let packed = (u32::from(major) << 16) | (u32::from(minor) << 8) | u32::from(patch);
+        let vendor = xml(next()?);
+        let name = xml(next()?);
+        let kind = match fields.next() {
+            Some("aumf") => "aumf",
+            Some("aufx" | "") | None => "aufx",
+            _ => anyhow::bail!("Unsupported Audio Unit type"),
+        };
+        let manufacturer = xml(manufacturer);
+        let subtype = xml(subtype);
+        let registration = format!(
+            r#"
+    <key>AudioComponents</key>
+    <array><dict>
+      <key>factoryFunction</key><string>NIHPlugAUFactory</string>
+      <key>type</key><string>{kind}</string>
+      <key>manufacturer</key><string>{manufacturer}</string>
+      <key>subtype</key><string>{subtype}</string>
+      <key>name</key><string>{vendor}: {name}</string>
+      <key>description</key><string>{name}</string>
+      <key>version</key><integer>{packed}</integer>
+    </dict></array>"#
+        );
+        Ok(Self {
+            version,
+            registration,
+        })
+    }
+}
+
+fn write_macos_metadata(
+    package: &str,
+    display_name: &str,
+    bundle_home: &Path,
+    bundle_type: BundleType,
+    au: Option<AuMetadata<'_>>,
+) -> Result<()> {
     let package_type = match bundle_type {
         BundleType::Plugin => "BNDL",
         BundleType::Binary => "APPL",
     };
-
-    // TODO: May want to add bundler.toml fields for the identifier, version and signature at some
-    //       point.
+    let display_name = xml(display_name);
+    let (suffix, version, registration) = match au {
+        Some(au) => (".au", au.version, au.registration),
+        None => ("", "1.0.0", String::new()),
+    };
     fs::write(
         bundle_home.join("Contents").join("PkgInfo"),
         format!("{package_type}????"),
@@ -769,7 +886,7 @@ pub fn maybe_create_macos_bundle_metadata(
     <key>CFBundleIconFile</key>
     <string></string>
     <key>CFBundleIdentifier</key>
-    <string>com.nih-plug.{package}</string>
+    <string>com.nih-plug.{package}{suffix}</string>
     <key>CFBundleName</key>
     <string>{display_name}</string>
     <key>CFBundleDisplayName</key>
@@ -779,13 +896,13 @@ pub fn maybe_create_macos_bundle_metadata(
     <key>CFBundleSignature</key>
     <string>????</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>{version}</string>
     <key>CFBundleVersion</key>
-    <string>1.0.0</string>
+    <string>{version}</string>
     <key>NSHumanReadableCopyright</key>
     <string></string>
     <key>NSHighResolutionCapable</key>
-    <true/>
+    <true/>{registration}
   </dict>
 </plist>
 "#),
@@ -820,5 +937,30 @@ pub fn maybe_codesign(bundle_home: &Path, target: CompilationTarget) {
             "WARNING: Could not self-sign '{}', it may fail to run depending on the environment",
             bundle_home.display()
         )
+    }
+}
+
+#[cfg(test)]
+mod au_tests {
+    use super::AuMetadata;
+
+    #[test]
+    fn registration_encodes_version_and_escapes_xml() {
+        let au = AuMetadata::parse(b"Test\0Fx01\x001.2.3-beta\0A & B\0<Gain>\0").unwrap();
+        assert_eq!(au.version, "1.2.3");
+        assert!(au.registration.contains("<integer>66051</integer>"));
+        assert!(au.registration.contains("A &amp; B: &lt;Gain&gt;"));
+    }
+
+    #[test]
+    fn invalid_registration_is_rejected() {
+        for record in [
+            &b"test\0Fx01\x001.0.0\0Vendor\0Gain\0"[..],
+            b"Test\0Fx\x001.0.0\0Vendor\0Gain\0",
+            b"Test\0Fx01\x001.256.0\0Vendor\0Gain\0",
+            b"Test\0Fx01\x001.0.0\0Vendor\0",
+        ] {
+            assert!(AuMetadata::parse(record).is_err());
+        }
     }
 }

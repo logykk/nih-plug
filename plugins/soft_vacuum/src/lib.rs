@@ -420,3 +420,12 @@ impl Vst3Plugin for SoftVacuum {
 
 nih_export_clap!(SoftVacuum);
 nih_export_vst3!(SoftVacuum);
+
+#[cfg(target_os = "macos")]
+impl AuPlugin for SoftVacuum {
+    const AU_MANUFACTURER: [u8; 4] = *b"RvDH";
+    const AU_SUBTYPE: [u8; 4] = *b"SfVc";
+}
+
+#[cfg(target_os = "macos")]
+nih_export_au!(SoftVacuum);
